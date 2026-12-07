@@ -57,6 +57,7 @@ struct Coil {
 };
 
 struct Sniper {
+    int column = 3;
     Coil coil;
     int hp = 3, points = 0, code = 0;
     struct Shot {
@@ -94,15 +95,15 @@ struct Sniper {
                     p.x+=shot->direction.x;
                     p.y+=shot->direction.y;
                 } else {
-                    if (p.x > -1) --p.x;
-                    const int targetY=g.snake.front().y;
+                    p.x += (column > p.x) - (column < p.x);
+                    const int targetY=-1;
                     p.y+=(targetY>p.y)-(targetY<p.y);
                 }
-                if (p.x==-1 && p.y==g.snake.front().y) {
+                if (p.x==column && p.y==-1) {
                     hp=shot->rocket ? 0 : hp-1;
                     done=true;
                     g.message=L"Попадание по снайперу!";
-                } else if (p.y<0 || p.y>=size || p.x>=size || p.x < (shot->rocket ? 0 : -1)) {
+                } else if (p.y < (shot->rocket ? 0 : -1) || p.y>=size || p.x>=size || p.x<0) {
                     done=true;
                 } else if (shot->rocket) {
                     auto& tile=g.board.map[p.y][p.x];
@@ -130,12 +131,15 @@ struct Sniper {
     }
     void update(Game& g, ULONGLONG now) {
         if (now >= nextShot) {
-            bullet = {0,g.snake.front().y};
+            bullet = {column,0};
+            const int inner = static_cast<int>(g.board.map.front().size())-2;
+            const int target = std::clamp(g.snake.front().x,1,inner);
+            column = target != column ? target : 1 + column % inner;
             nextStep = now + bulletMs;
             nextShot = now + fireMs;
         }
         while (bullet.x >= 0 && !g.lost && now >= nextStep) {
-            if (++bullet.x >= int(g.board.map.front().size())) bullet.x = -1;
+            if (++bullet.y >= int(g.board.map.size())) bullet.x = -1;
             hit(g,nextStep);
             nextStep += bulletMs;
         }
@@ -189,12 +193,12 @@ void show(Screen& s,const Game& g,int stage,int arena,int collected,const Sniper
         + L"x" + std::to_wstring(size) + L" | Яблок: " + std::to_wstring(g.apples)
         + (size < 50 ? L" | Рост: "+std::to_wstring(collected%3)+L"/3" : L"") :
         L"Обучение " + std::to_wstring(stage+1) + L" | " + g.board.name);
-    s.lines.push_back(arena ? L"S> "+std::to_wstring(sniper.hp)+L"/3 HP   Очки: "+std::to_wstring(sniper.points)+L"   [G] Граната: 20   Выстрел через " +
+    s.lines.push_back(arena ? L"▼ колонка "+std::to_wstring(sniper.column+1)+L"   "+std::to_wstring(sniper.hp)+L"/3 HP   Очки: "+std::to_wstring(sniper.points)+L"   [G] Граната: 20   Выстрел через " +
         std::to_wstring((sniper.nextShot > now ? sniper.nextShot-now+999 : 0)/1000) + L" с" : g.board.hint);
     auto field = g.board.map;
     for (const auto& shot : sniper.shots) {
         Point p=shot.position;
-        if (p.x>=0) field[p.y][p.x]=shot.rocket ? '%' : 'G';
+        if (p.y>=0) field[p.y][p.x]=shot.rocket ? '%' : 'G';
     }
     const bool coiled = arena && sniper.coil.active(now);
     size_t visible = sniper.coil.visible(g.snake.size(),now);
@@ -204,10 +208,16 @@ void show(Screen& s,const Game& g,int stage,int arena,int collected,const Sniper
     }
     if (!coiled) field[tail.y][tail.x] = pulse ? 'O' : 'o';
     int spacing = s.w >= width*2+3 ? 2 : 1;
-    int rows = std::clamp(s.h-5,1,size), cols = std::clamp((s.w-3)/spacing,1,width);
+    int rows = std::clamp(s.h-5-(arena ? 1 : 0),1,size), cols = std::clamp((s.w-3)/spacing,1,width);
     int top = std::clamp(head.y-rows/2,0,size-rows), left = std::clamp(head.x-cols/2,0,width-cols);
+    if (arena) {
+        std::wstring marker = L"   ";
+        if (!death && sniper.column >= left && sniper.column < left+cols)
+            marker += std::wstring((sniper.column-left)*spacing,L' ') + L"▼";
+        s.lines.push_back(marker);
+    }
     for (int y = top; y < top+rows; ++y) {
-        std::wstring line = arena && y == head.y && !death ? L"S> " : L"   ";
+        std::wstring line = L"   ";
         for (int x = left; x < left+cols; ++x) {
             wchar_t c = field[y][x];
             if (c == '*' && pulse) c = '+';
