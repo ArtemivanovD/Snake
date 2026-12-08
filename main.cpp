@@ -1,12 +1,13 @@
 #define NOMINMAX
 #include <windows.h>
 #include <algorithm>
+#include <random>
 #include <iostream>
 #include <exception>
 #include "game.hpp"
 
 namespace {
-constexpr int moveMs = 150, bulletMs = 120, fireMs = 10000;
+constexpr int moveMs = 150, bulletMs = 120;
 
 struct Screen {
     HANDLE out = GetStdHandle(STD_OUTPUT_HANDLE);
@@ -57,7 +58,13 @@ struct Coil {
 };
 
 struct Sniper {
-    int column = 3;
+    int column = 3, patrolDirection = 1;
+    bool aiming = false;
+    ULONGLONG patrolAt, fireAt = 0;
+    static int restMs() {
+        static std::mt19937 rng(std::random_device{}());
+        return std::uniform_int_distribution<int>(1800, 4700)(rng);
+    }
     Coil coil;
     int hp = 3, points = 0, code = 0;
     struct Shot {
@@ -118,7 +125,7 @@ struct Sniper {
     }
     Point bullet{-1,0};
     ULONGLONG nextShot, nextStep = 0;
-    explicit Sniper(ULONGLONG now) : nextShot(now + fireMs) {}
+    explicit Sniper(ULONGLONG now) : patrolAt(now+160), nextShot(now+restMs()) {}
     void hit(Game& g, ULONGLONG now) {
         auto end = g.snake.begin() + coil.visible(g.snake.size(),now);
         if (bullet.x < 0 || std::find(g.snake.begin(),end,bullet) == end) return;
@@ -130,13 +137,27 @@ struct Sniper {
             g.lost = true;
     }
     void update(Game& g, ULONGLONG now) {
-        if (now >= nextShot) {
-            bullet = {column,0};
-            const int inner = static_cast<int>(g.board.map.front().size())-2;
-            const int target = std::clamp(g.snake.front().x,1,inner);
-            column = target != column ? target : 1 + column % inner;
-            nextStep = now + bulletMs;
-            nextShot = now + fireMs;
+        const int last = int(g.board.map.front().size())-1;
+        const int target = g.snake.front().x;
+        const bool hunting = now >= nextShot && bullet.x < 0;
+        if (aiming) {
+            if (now >= fireAt) {
+                bullet = {column,0};
+                hit(g,now);
+                nextStep = now + bulletMs;
+                nextShot = now + restMs();
+                aiming = false;
+                patrolAt = now + 160;
+            }
+        } else if (hunting && column == target) {
+            aiming = true;
+            fireAt = now + 550;
+        } else if (now >= patrolAt) {
+            if (hunting) patrolDirection = target > column ? 1 : -1;
+            if (column == 0) patrolDirection = 1;
+            if (column == last) patrolDirection = -1;
+            column += patrolDirection;
+            patrolAt = now + (hunting ? 100 : 160);
         }
         while (bullet.x >= 0 && !g.lost && now >= nextStep) {
             if (++bullet.y >= int(g.board.map.size())) bullet.x = -1;
@@ -193,8 +214,9 @@ void show(Screen& s,const Game& g,int stage,int arena,int collected,const Sniper
         + L"x" + std::to_wstring(size) + L" | Яблок: " + std::to_wstring(g.apples)
         + (size < 50 ? L" | Рост: "+std::to_wstring(collected%3)+L"/3" : L"") :
         L"Обучение " + std::to_wstring(stage+1) + L" | " + g.board.name);
-    s.lines.push_back(arena ? L"▼ колонка "+std::to_wstring(sniper.column+1)+L"   "+std::to_wstring(sniper.hp)+L"/3 HP   Очки: "+std::to_wstring(sniper.points)+L"   [G] Граната: 20   Выстрел через " +
-        std::to_wstring((sniper.nextShot > now ? sniper.nextShot-now+999 : 0)/1000) + L" с" : g.board.hint);
+    s.lines.push_back(arena ? std::wstring(sniper.aiming ? L"ПРИЦЕЛ! " : L"▼ ") +
+        std::to_wstring(sniper.column+1)+L"   Снайпер "+std::to_wstring(sniper.hp)+
+        L"/3 HP   Очки: "+std::to_wstring(sniper.points)+L"   [G] Граната: 20" : g.board.hint);
     auto field = g.board.map;
     for (const auto& shot : sniper.shots) {
         Point p=shot.position;
@@ -220,6 +242,7 @@ void show(Screen& s,const Game& g,int stage,int arena,int collected,const Sniper
         std::wstring line = L"   ";
         for (int x = left; x < left+cols; ++x) {
             wchar_t c = field[y][x];
+            if (arena && sniper.aiming && x == sniper.column && c == '.') c = L'│';
             if (c == '*' && pulse) c = '+';
             if (Point{x,y} == head) {
                 Point d = g.direction;
@@ -272,6 +295,8 @@ void play(HANDLE input, Screen& s) {
     bool dirty=true;
     for (;;) {
         now = GetTickCount64();
+        const int previousColumn = sniper.column;
+        const bool previousAim = sniper.aiming;
         Point previousBullet = sniper.bullet;
         if (arena && !game.lost && sniper.hp) {
             if (!sniper.shots.empty()) {
@@ -347,7 +372,7 @@ void play(HANDLE input, Screen& s) {
             nextMove=now+(arena ? moveMs : 0); pending=0; dirty=true;
         }
         if (arena && game.lost && !death) death=now;
-        if ((sniper.coil.active(now) && now-lastDraw>=70) || dirty || !(previousBullet==sniper.bullet) || now/300!=lastDraw/300 ||
+        if ((sniper.coil.active(now) && now-lastDraw>=70) || dirty || previousColumn!=sniper.column || previousAim!=sniper.aiming || !(previousBullet==sniper.bullet) || now/300!=lastDraw/300 ||
             (death && now-death<2600 && now-lastDraw>=50)) {
             show(s,game,stage,arena,collected,sniper,now,death);
             lastDraw=now; dirty=false;
