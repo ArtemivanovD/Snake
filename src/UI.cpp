@@ -215,6 +215,10 @@ void atlas(Screen& s,const Game& g,Point cursor,bool inventory){
     }
     s.buf[cy*s.w+cx].Attributes=224;
     s.text(2,s.h-4,L"Под курсором   "+label,14);
+    s.text(2,s.h-3,L"Координаты: X = " +
+        std::to_wstring(cursor.x) +
+        L"   Y = " +
+        std::to_wstring(cursor.y),11);
     s.text(2,s.h-2,L"[Стрелки / WASD] Обзор    [Enter] К змейке   [Esc] В игру",15);
     s.text(2,s.h-1,!v?L"Метки доступны на исследованных клетках":v&4?L"[M] Убрать метку":L"[M] Поставить метку",13);
 }
