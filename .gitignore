@@ -14,3 +14,7 @@ out/
 *.user
 *.suo
 *.log
+*.sav
+*.sav.tmp
+SnakeShift-presentation.zip
+SnakeShift-submission/
