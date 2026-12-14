@@ -58,6 +58,8 @@ World::World(){
     tile({80,39})='*';
 }
 const wchar_t* World::zone(Point p) const{
+    if(p.x>=70 && p.x<=90 && p.y>=43 && p.y<=57)
+        return L"Центральный зал";
     if(p.y>=60 && p.x>=44)return L"Цех очистки";
     if(p.x<58)return L"Коллекторы";
     if(p.x>=93)return L"Машинный зал";
